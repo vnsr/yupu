@@ -10,7 +10,9 @@ const touchOf = async (page, context) => {
 const sheetReady = page => page.waitForFunction(() => !document.querySelector('#sheet').getAnimations().length);
 const today = (over = {}) => {
   const s = sampleState();
-  const t = Date.now() - 2 * H;
+  // Two hours ago, or halfway through today just after midnight, so the diaper is on today's ring.
+  const m0 = new Date(); m0.setHours(0, 0, 0, 0);
+  const t = Math.max(Date.now() - 2 * H, (m0.getTime() + Date.now()) / 2);
   s.events.push({ id: 'dt', type: 'diaper', start: t, data: { kind: 'dirty', color: 'mustard' } }, { id: 'ft', type: 'bottle', start: t - H, data: { ml: 120, kind: 'formula' } });
   return { ...s, ...over };
 };

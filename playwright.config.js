@@ -1,5 +1,7 @@
 // Runs the app from this folder in Chromium at iPhone size. `npm test` starts the server itself.
 const { defineConfig } = require('@playwright/test');
+// Tests build their sample days in Node; the same time zone as the page keeps "today" the same day on both sides.
+process.env.TZ = 'Europe/Berlin';
 module.exports = defineConfig({
   testDir: 'tests',
   timeout: 30000,
