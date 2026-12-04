@@ -122,3 +122,16 @@ No data changes; works alongside phones on 3.3.
 - **Lighter cards:** in light themes cards are lifted by their shadow alone, without an outline.
 - **Taps you can feel** on iPhones with iOS 18 or later, where Safari allows it.
 - Under the hood: the screen is now updated in place, so only what changed moves. iPhone's Reduce Motion turns the animations off; the red night light stays flat and dim (no glow, no rolling digits).
+
+## v3.5.0 (4 Dec 2026) — friendlier
+No data changes; works alongside phones on 3.3 and 3.4.
+- **Buttons stay in reach while a timer runs:** with a sleep or feed running, the quick buttons sit right under the timer, above the day ring, so a diaper or bottle needs no scrolling.
+- **Diaper tray in view:** Wet / Dirty / Both scrolls up above the tab bar when it opens near the bottom of the screen.
+- **Nap due:** once the usual wake window has passed, Today says "nap due" instead of a nap time that is already over.
+- **Wake windows in History:** each sleep shows how long the baby was awake before it (with Insights on).
+- **Recent foods as chips** in the Solids sheet: one tap fills the food and its last amount and unit.
+- **Bottle starts from the last bottle on either phone**, so the partner's usual amount and milk are already set.
+- **Growth:** a line under the chart with the change since the previous measurement (e.g. "+600 g in 7 weeks, about 84 g a week").
+- **Settings save as you go.** No Save button; a row of jumps at the top goes to Baby, Look, What you track, Night light, Sync, Backup and data. Changing the language redraws Settings in place.
+- **Smaller fixes:** "1 wet diaper" instead of "1 wet diapers"; Foods → Recent names the day; sleep bars in Trends read "12h 54m" instead of "12.9"; the time ruler no longer prints a time on top of "now"; the dose field shows its whole placeholder; the rolling timer digit no longer floats over the title.
+- Tests run in the app's time zone, so they pass at any hour.

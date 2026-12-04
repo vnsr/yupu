@@ -434,3 +434,28 @@ html,body{overscroll-behavior-x:none}
 [hidden]{display:none!important}
 .ruler .tk{font-style:normal}
 .ruler-mark{top:auto;height:30px}
+
+/* ---------- 3.5 ---------- */
+/* Rolling digits stay inside their own line: the outgoing digit no longer floats over the title. */
+.roll .rc:has(> .ro){clip-path:inset(-1px -3px)}
+/* The diaper tray (and anything scrolled to) stops above the floating tab bar. */
+.tray,.set-sec{scroll-margin-bottom:calc(118px + env(safe-area-inset-bottom,0px))}
+.set-sec{scroll-margin-top:62px}
+/* Nap hint once the usual wake window has passed. */
+.since small.hint.due{font-weight:700}
+/* Dose field: the placeholder fits. */
+.dose-row input::placeholder{font-size:15px;font-weight:400}
+/* Rows that also name the day (Foods → Recent). */
+.row time small{display:block;font-size:11px;line-height:1.25;white-space:nowrap}
+.row time:has(small){width:60px}
+/* Growth: change since the previous measurement. */
+.gvel{margin:-4px 2px 10px;font-size:14px;color:var(--text)}
+.gvel b{font-weight:700}
+/* Settings: jump to a section; changes save as you go. */
+.set-jump{position:sticky;top:-10px;z-index:2;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 -18px 6px;padding:8px 18px;background:var(--bg)}
+.set-jump::-webkit-scrollbar{display:none}
+.set-jump button{flex:none;padding:7px 12px;border-radius:999px;background:var(--surface);border:1px solid var(--line);font-size:14px;font-weight:600;color:var(--text)}
+.set-saved{font-size:13px;color:var(--muted);margin:-4px 2px 4px}
+/* Solids: recent foods as chips, like medicines. */
+#sheet .presets.foods .chip b{font-weight:600}
+.row .rt small.wake{display:block;color:var(--sleep);font-size:13px;margin-top:1px}

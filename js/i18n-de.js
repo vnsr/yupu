@@ -251,3 +251,14 @@ DE_RX.push(
  [/^(\d+h(?: \d+m)?) ago$/,'vor $1'],
  [/^Move (.+) (up|down)$/,(m,a,b)=>`${tr(a)} nach ${b==='up'?'oben':'unten'}`]
 );
+// Strings added in 3.5.
+Object.assign(DE,{
+ 'wet diaper':'nasse Windel','dirty diaper':'volle Windel','Changes save as you go.':'Änderungen werden sofort gespeichert.','Sections':'Bereiche',
+ 'Backup and data':'Sicherung und Daten','Red screen with bigger buttons':'Roter Bildschirm mit größeren Knöpfen','Sync':'Synchronisierung'
+});
+DE_RX.push(
+ [/^awake (.+) before$/,'davor $1 wach'],
+ [/^Since (.+):$/,'Seit $1:'],
+ [/^in (\d+) (weeks|days) \((−?)about (.+) (g|cm) a week\)$/,(m,n,u,sg,x,un)=>`in ${n} ${u==='weeks'?'Wochen':'Tagen'} (${sg}etwa ${x} ${un} pro Woche)`]
+);
+DE_PH.push(['nap due:','Schläfchen fällig:'],['dirty diapers','volle Windeln'],['wet diapers','nasse Windeln'],['dirty diaper','volle Windel'],['wet diaper','nasse Windel'],['solids meals','Beikost-Mahlzeiten'],['solids meal','Beikost-Mahlzeit']);

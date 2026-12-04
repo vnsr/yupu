@@ -108,6 +108,7 @@ function dur(ms,withSec){
 const dayStart = ts=>{const d=new Date(ts);d.setHours(0,0,0,0);return d.getTime();};
 const addDays = (ts,n)=>{const d=new Date(ts);d.setDate(d.getDate()+n);return d.getTime();};
 const daysBetween = (a,b)=>Math.round((dayStart(b)-dayStart(a))/864e5);
+const dayShort=ts=>dayStart(ts)===addDays(dayStart(Date.now()),-1)?'Yesterday':new Date(ts).toLocaleDateString(LOC(),{day:'numeric',month:'short'});
 function dayLabel(ts){
   const t=dayStart(Date.now()),s=dayStart(ts);
   if(s===t) return 'Today'; if(s===addDays(t,-1)) return 'Yesterday';
@@ -400,6 +401,7 @@ const TAB_FEAT={growth:'growth',checks:'checks',foods:'solids'};
 const tabsOn=()=>TABS.filter(([k])=>!TAB_FEAT[k]||feat(TAB_FEAT[k]));
 let shownView='';
 function render(){
+  wakeMap=null;
   if(!tabsOn().some(([k])=>k===tab))tab='today';
   paint($('#tabs'),'tabs','<i class="tab-pill" aria-hidden="true"></i>'+tabsOn().map(([k,l,svg])=>`<button class="tab ${k===tab?'on':''}" data-act="tab" data-tab="${k}" data-key="${k}" aria-label="${l}"${k===tab?' aria-current="page"':''}>${svg}<span>${l}</span></button>`).join(''));
   pill();
@@ -433,11 +435,22 @@ function tick(){
     document.querySelectorAll('[data-tick="nr"]').forEach(el=>setTxt(el,dur(r,true)));
   }
 }
-function row(e){
+/* Wake windows (3.5): how long the baby was awake before each sleep. Worked out once per
+   render from all sleeps, so long lists stay quick; render() clears it. */
+let wakeMap=null;
+function wakeBefore(e){
+  if(!wakeMap){wakeMap=new Map();const sl=S.events.filter(x=>!x.deleted&&x.type==='sleep'&&x.end).sort((a,b)=>a.start-b.start);
+    let end=0;for(const x of sl){const g=x.start-end;if(end&&g>=10*6e4&&g<=8*36e5)wakeMap.set(x.id,g);end=Math.max(end,x.end);}}
+  return wakeMap.get(e.id)||0;
+}
+// opt.day: the time column also names the day (Foods → Recent, search results across days).
+function row(e,opt){
   const d=describe(e),me=S.settings.device||'';
+  const w=e.type==='sleep'&&feat('insights')?wakeBefore(e):0,wk=w?`<small class="wake">awake ${dur(w)} before</small>`:'';
+  const dl=opt&&opt.day&&e.type!=='growth'&&dayStart(e.start)!==dayStart(Date.now())?`<small>${esc(dayShort(e.start))}</small>`:'';
   const by=e.by&&e.by!==me?`<span class="by">${esc(e.by)}</span>`:'';
   const sw=d.sw?`<i class="sw" style="--sw:${d.sw}" aria-hidden="true"></i>`:'';
-  return `<li data-key="${e.id}"><button class="row c-${COLOR[e.type]||'other'}" data-act="edit" data-id="${e.id}"><time>${e.type==='growth'?'':hm(e.start)}</time><i class="dot"></i><span class="rt"><b>${esc(d.title)}${by}</b><small class="${d.flag?'flag':''}">${sw}${esc(d.detail)}</small></span><span class="rd">${esc(d.right)}</span></button></li>`;
+  return `<li data-key="${e.id}"><button class="row c-${COLOR[e.type]||'other'}" data-act="edit" data-id="${e.id}"><time>${dl}${e.type==='growth'?'':hm(e.start)}</time><i class="dot"></i><span class="rt"><b>${esc(d.title)}${by}</b><small class="${d.flag?'flag':''}">${sw}${esc(d.detail)}</small>${wk}</span><span class="rd">${esc(d.right)}</span></button></li>`;
 }
 
 /* Forgotten-timer guard: a sleep over 14 h or a feed over 90 min asks whether it is still going. */
@@ -593,18 +606,21 @@ function vToday(){
   const holdWhat=feat('nurse')&&feat('sleep')?'Left, Right or Sleep':feat('nurse')?'Left or Right':'Sleep';
   const holdTip=!S.prefs.held&&!a.nurse&&!a.sleep&&(feat('nurse')||feat('sleep'))?`<p class="tip">Started a moment ago? Hold ${holdWhat} to set when.</p>`:'';
   const acts=B.length?actGrid(B)+trayHtml()+holdTip:`<div class="nudge"><span>Everything is switched off. Choose what you track in Settings.</span><button class="btn small" data-act="settings">Settings</button></div>`;
-  if(night) h+=acts;
+  // At night, and while a sleep or feed timer runs, the buttons come first so a diaper or a
+  // bottle can be logged without scrolling past the ring.
+  const early=night||!!a.nurse||!!a.sleep;
+  if(early) h+=acts;
   h+=`<div class="ring-wrap" data-key="ring">${ring(ev,n)}</div>`;
   const lg=[];if(feat('sleep'))lg.push('<span class="c-sleep"><i></i>Sleep</span>');if(feedsOn())lg.push('<span class="c-feed"><i></i>Feeds</span>');if(feat('diaper'))lg.push('<span class="c-diaper"><i></i>Diapers</span>');if(feat('solids'))lg.push('<span class="c-solids"><i></i>Solids</span>');
   if(lg.length)h+=`<div class="legend" data-key="legend">${lg.join('')}</div>`;
   const ls=ev.find(e=>e.type==='sleep'),ld=ev.find(e=>e.type==='diaper'),lds=ev.find(e=>e.type==='diaper'&&hasStool(e.data));
-  const nh=feat('insights')&&!a.sleep&&ls?napHint(ev,n):null,nhH=nh&&new Date(n).getHours()>=7&&new Date(n).getHours()<19?`<small class="hint">usually naps after about ${dur(nh.median)}, around ${hm(ls.end+nh.median)}</small>`:'';
+  const nh=feat('insights')&&!a.sleep&&ls?napHint(ev,n):null,nhH=nh&&new Date(n).getHours()>=7&&new Date(n).getHours()<19?(ls.end+nh.median>n?`<small class="hint">usually naps after about ${dur(nh.median)}, around ${hm(ls.end+nh.median)}</small>`:`<small class="hint due">nap due: usually naps after about ${dur(nh.median)}</small>`):'';
   const sleepBox=a.sleep?`<b class="roll" data-since="${a.sleep.start}"></b><span>asleep since ${hm(a.sleep.start)}</span>`:ls?`<b class="roll" data-since="${ls.end}"></b><span>awake since ${hm(ls.end)}</span>${nhH}`:`<b>–</b><span>no sleep logged</span>`;
   const dirtyH=lds&&lds!==ld?`<small class="hint">last dirty <span data-since="${lds.start}"></span> ago</small>`:'';
   const dBox=ld?`<b class="roll" data-since="${ld.start}"></b><span>since diaper, ${hm(ld.start)}</span>${dirtyH}`:`<b>–</b><span>no diaper logged</span>`;
   const bx=[];if(feat('sleep')||a.sleep)bx.push(`<div class="c-sleep">${sleepBox}</div>`);if(feat('diaper'))bx.push(`<div class="c-diaper">${dBox}</div>`);
   if(bx.length)h+=`<div class="since${bx.length===1?' one':''}" data-key="since">${bx.join('')}</div>`;
-  if(!night) h+=acts;
+  if(!early) h+=acts;
   h+=dailyCards(ev,n);
   if(feat('med'))h+=medsCard(ev,n);
   h+=solidsNudge();
@@ -615,8 +631,8 @@ function vToday(){
   const T=[];
   if(feedsOn())T.push(`<b>${st.feeds}</b><span>${st.feeds===1?'feed':'feeds'}${fx.length?', '+fx.join(', '):''}</span>`);
   if(feat('sleep'))T.push(`<b>${dur(st.sleep)}</b><span>sleep</span>`);
-  if(feat('diaper'))T.push(`<b>${st.wet}</b><span>wet diapers</span>`,`<b>${st.dirty}</b><span>dirty diapers${st.solids&&feat('solids')?`, ${st.solids} solids`:''}</span>`);
-  else if(feat('solids'))T.push(`<b>${st.solids}</b><span>solids</span>`);
+  if(feat('diaper'))T.push(`<b>${st.wet}</b><span>${st.wet===1?'wet diaper':'wet diapers'}</span>`,`<b>${st.dirty}</b><span>${st.dirty===1?'dirty diaper':'dirty diapers'}${st.solids&&feat('solids')?`, ${st.solids} ${st.solids===1?'solids meal':'solids meals'}`:''}</span>`);
+  else if(feat('solids'))T.push(`<b>${st.solids}</b><span>${st.solids===1?'solids meal':'solids meals'}</span>`);
   if(feat('pump'))T.push(`<b>${st.pumpMl} ml</b><span>pumped${st.pumps?`, ${st.pumps} ${st.pumps===1?'session':'sessions'}`:''}</span>`);
   if(T.length)h+=`<h2 class="sec" data-key="h-tot">Today so far</h2><div class="totals" data-key="tot">${T.map((x,i)=>`<div${i===T.length-1&&T.length%2?' class="wide"':''}>${x.replace('<b>','<b class="roll">')}</div>`).join('')}
     ${ns?`<div class="wide"><b>${dur(ns.dur)}</b><span>longest stretch last night, ${hm(ns.start)}–${ns.ongoing?'now':hm(ns.end)}</span></div>`:''}</div>`;
@@ -705,6 +721,7 @@ function vHistory(){
 }
 // Search covers every entry, not just the days on screen: titles, details, labels, notes and who logged it.
 function histList(){
+  wakeMap=null;
   const grp=e=>isFeed(e)?'feeds':isMed(e)?'med':e.type,q=histQ.trim().toLowerCase();
   const all=live(),ev=all.filter(e=>histFilter==='all'||grp(e)===histFilter);
   if(!all.length) return empty('list','Nothing logged yet. Use Add to enter something from earlier, or start from Today.');
@@ -806,9 +823,9 @@ function vTrends(){
     if(R2.length||fresh)h+=`<section class="wk"><h3>Last 7 days${cmp?' vs the 7 before':''}</h3><div class="wkg">${R2.join('')}</div>${fresh}</section>`;}
   if(feat('sleep')){
     h+=box('Sleep pattern',feedsOn()?'sleep blocks and feeds':'sleep blocks',pattern(days,ev,now));
-    h+=box('Sleep per day',`avg ${dur(avg(s=>s.sleep))}`,bars([{vals:col(s=>s.sleep/36e5),cls:'f-sleep',tip:v=>`${hrs(v)} sleep`}],labels,v=>v.toFixed(1),tips));
+    h+=box('Sleep per day',`avg ${dur(avg(s=>s.sleep))}`,bars([{vals:col(s=>s.sleep/36e5),cls:'f-sleep',tip:v=>`${hrs(v)} sleep`}],labels,v=>dur(v*36e5),tips));
     const nights=days.map(d=>{const x=nightStretch(d.ds,ev,now);return x?x.dur/36e5:0;}),nn=nights.filter(v=>v>0);
-    if(nn.length&&feat('insights')) h+=box('Longest stretch each night',`avg ${dur(nn.reduce((a,b)=>a+b,0)/nn.length*36e5)}`,bars([{vals:nights,cls:'f-sleep',tip:v=>v?`longest ${hrs(v)}`:'no night logged'}],labels,v=>v.toFixed(1),tips));
+    if(nn.length&&feat('insights')) h+=box('Longest stretch each night',`avg ${dur(nn.reduce((a,b)=>a+b,0)/nn.length*36e5)}`,bars([{vals:nights,cls:'f-sleep',tip:v=>v?`longest ${hrs(v)}`:'no night logged'}],labels,v=>dur(v*36e5),tips));
   }
   if(feedsOn()) h+=box('Feeds per day',`avg ${avg(s=>s.feeds).toFixed(1)}`,bars([{vals:col(s=>s.feeds),cls:'f-feed',tip:v=>`${v} feeds`}],labels,v=>String(v),tips));
   if(feat('nurse')&&days.some(d=>d.st.nurseMin)) h+=box('Nursing minutes',`avg ${Math.round(avg(s=>s.nurseMin))} min`,bars([{vals:col(s=>Math.round(s.nurseMin)),cls:'f-feed',tip:v=>`${v} min nursing`}],labels,v=>String(v),tips));
@@ -879,6 +896,15 @@ function vGrowth(){
   s+='</svg>';
   const last=pts[pts.length-1];
   h+=`<section class="chart"><h3><span>${title} (${unit})</span><small>${last?`latest ${fmtNum(last.v)} ${unit}, ${pctl(growthMetric,last.d,last.v)}`:'no measurements yet'}</small></h3>${s}</section>`;
+  // Change since the previous measurement (3.5): facts only, the curve shows how it compares.
+  const prev=pts.length>1?pts[pts.length-2]:null;
+  if(prev&&last.d-prev.d>=7){
+    const days=last.d-prev.d,dv=last.v-prev.v,wk=days/7,when=dateStr(dobTs()+prev.d*864e5);
+    const amt=growthMetric==='w'?`${dv>=0?'+':'−'}${Math.round(Math.abs(dv)*1000)} g`:`${dv>=0?'+':'−'}${fmtNum(Math.abs(Math.round(dv*10)/10))} cm`;
+    const per=(dv<0?'−':'')+(growthMetric==='w'?`about ${Math.round(Math.abs(dv)*1000/wk)} g a week`:`about ${fmtNum(Math.round(Math.abs(dv)/wk*10)/10)} cm a week`);
+    const span=days<14?`${days} days`:`${Math.round(wk)} weeks`;
+    h+=`<p class="gvel">Since ${when}: <b>${amt}</b> in ${span} (${per})</p>`;
+  }
   h+=`<p class="muted" style="margin:0 2px 8px">WHO Child Growth Standards for ${st.sex==='f'?'girls':'boys'}. Shaded band is P15 to P85, dashed lines P3 and P97. Following a curve matters more than the exact percentile.</p>`;
   if(g.length){
     h+=`<ul class="list">${g.slice().reverse().map(e=>{const d=daysBetween(dob,e.start),x=e.data,p=[];
@@ -903,7 +929,7 @@ function vFoods(){
   h+=`<h2 class="sec">Common allergens</h2><div class="alg">${ALLERGENS.map(a=>`<div class="${firstA[a]?'on':''}"><b>${esc(a)}</b><span>${firstA[a]?new Date(firstA[a]).toLocaleDateString(LOC(),{day:'numeric',month:'short'}):'Not yet'}</span></div>`).join('')}</div>`;
   const list=[...foods.values()].sort((a,b)=>b.first-a.first);
   h+=`<h2 class="sec">Foods</h2><ul class="list">${list.map(f=>`<li><button class="row c-solids" data-act="new-food" data-food="${esc(f.name)}"><i class="dot"></i><span class="rt"><b>${esc(f.name)}</b><small class="${f.sym?'flag':''}">first ${new Date(f.first).toLocaleDateString(LOC(),{day:'numeric',month:'short'})}, ${f.count}×${f.react?', '+REACT[f.react].toLowerCase():''}${f.sym?', reaction noted':''}</small></span><span class="rd" style="color:var(--muted);font-weight:400">Log</span></button></li>`).join('')}</ul>`;
-  h+=`<h2 class="sec">Recent</h2><ul class="list">${sol.slice(-8).reverse().map(row).join('')}</ul>`;
+  h+=`<h2 class="sec">Recent</h2><ul class="list">${sol.slice(-8).reverse().map(e=>row(e,{day:true})).join('')}</ul>`;
   return h;
 }
 
@@ -1255,7 +1281,7 @@ function openSheet(html){
   const an=sh.animate([{transform:`translate(${dx}px,${dy}px) scale(${sc})`,opacity:.15,borderRadius:'22px'},{transform:'none',opacity:1,borderRadius:'28px 28px 0 0'}],{duration:440,easing:'cubic-bezier(.2,.9,.25,1.04)'});
   const done=()=>{sh.style.transition='';};an.onfinish=done;an.oncancel=done;
 }
-function closeSheet(){$('#sheetWrap').classList.remove('open');$('#sheetWrap').style.opacity='';document.body.style.overflow='';ed=null;}
+function closeSheet(){if(settingsOpen())saveSettings(true);$('#sheetWrap').classList.remove('open');$('#sheetWrap').style.opacity='';document.body.style.overflow='';ed=null;}
 // Swipe down to close: the drag starts on the handle, or anywhere once the sheet is scrolled
 // to the top. Typing in fields, sideways chip rows and the time ruler are left alone. The sheet
 // follows the finger, the backdrop fades with it, and a flick closes it at the flick's speed;
@@ -1311,10 +1337,11 @@ function openEditor(type,e,prefill){
       f+=`<div class="two">${fld('Left (min)',txt('f-l',d.l!=null?Math.round(d.l/60):'','numeric'))}${fld('Right (min)',txt('f-r',d.r!=null?Math.round(d.r/60):'','numeric'))}</div>`;
       f+=fldD('Ended on',seg('f-last',[['l','Left'],['r','Right']],d.last||'l'));f+=note();break;
     case 'bottle':{
-      const ml=d.ml??S.prefs.ml;
+      // A new bottle starts from the last one logged on either phone (3.5), then this phone's last.
+      const lb=isNew?live().find(x=>x.type==='bottle'):null,ml=d.ml??(lb&&lb.data.ml>0?lb.data.ml:S.prefs.ml);
       f+=time();
       f+=fldD('Amount (ml)',`<div class="stepper"><button type="button" data-act="step" data-t="f-ml" data-d="-10" aria-label="Less">−</button>${txt('f-ml',ml,'numeric')}<button type="button" data-act="step" data-t="f-ml" data-d="10" aria-label="More">+</button></div><div class="presets">${[60,90,120,150,180,210].map(v=>`<button type="button" class="chip" data-act="setv" data-t="f-ml" data-v="${v}">${v}</button>`).join('')}</div>`);
-      f+=fldD('Milk',seg('f-kind',[['breastmilk','Breast milk'],['formula','Formula']],d.kind||S.prefs.kind));f+=note();break;}
+      f+=fldD('Milk',seg('f-kind',[['breastmilk','Breast milk'],['formula','Formula']],d.kind||(lb&&lb.data.kind)||S.prefs.kind));f+=note();break;}
     case 'sleep':
       if(isNew){f+=fldD('Fell asleep',ruler('f-start',e.start,720))+fldD('Woke up',ruler('f-end',e.end,720));}
       else{f+=fld('Fell asleep',`<input id="f-start" type="datetime-local" value="${toInput(e.start)}">`)+ago('f-start',[15,30,60,90,120]);
@@ -1357,9 +1384,11 @@ function openEditor(type,e,prefill){
       f+=`<div class="two">${fld('Total (ml)',txt('f-pml',d.ml??'','numeric'))}${fld('Duration (min)',txt('f-pmin',d.min??'','numeric','optional'))}</div>`;
       f+=note();break;
     case 'solids':{
-      const names=[...new Set(live().filter(x=>x.type==='solids').map(x=>x.data.food))];
+      const names=[...new Set(live().filter(x=>x.type==='solids').map(x=>(x.data.food||'').trim()).filter(Boolean))];
       f+=time();
-      f+=fld('Food',`<input id="f-food" list="foodlist" autocomplete="off" value="${esc(d.food||prefill||'')}" placeholder="What did the baby eat?"><datalist id="foodlist">${names.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>`);
+      // Recent foods as chips (3.5): one tap fills the food and its last amount.
+      const chipsF=isNew&&!prefill&&names.length?`<div class="presets foods">${names.slice(0,8).map(x=>`<button type="button" class="chip" data-act="food-name" data-v="${esc(x)}">${esc(x)}</button>`).join('')}</div>`:'';
+      f+=fldD('Food',`<input id="f-food" list="foodlist" autocomplete="off" value="${esc(d.food||prefill||'')}" placeholder="What did the baby eat?"><datalist id="foodlist">${names.map(x=>`<option value="${esc(x)}">`).join('')}</datalist>${chipsF}`);
       f+=`<div class="two">${fld('Amount',txt('f-amt',d.amount??'','decimal','optional'))}${fldD('Unit',seg('f-unit',[['tsp','tsp'],['tbsp','tbsp'],['g','g']],d.unit||S.prefs.unit))}</div>`;
       f+=fldD('How it went',seg('f-react',[['loved','Loved it'],['ok','OK'],['refused','Refused']],d.reaction||'ok'));
       f+=fldD('Contains allergens',`<div class="chips wrap" id="f-alg">${ALLERGENS.map(a=>`<button type="button" class="chip ${(d.allergens||[]).includes(a)?'on':''}" data-act="tog" data-v="${esc(a)}">${esc(a)}</button>`).join('')}</div>`);
@@ -1390,6 +1419,13 @@ function openEditor(type,e,prefill){
   if(mn) mn.addEventListener('change',()=>medFill(mn.value));
   // Pumping: the total follows left + right while either is filled in.
   ['f-pl','f-pr'].forEach(id=>{const el=$('#'+id);if(el)el.addEventListener('input',()=>{const l=num($('#f-pl').value),r=num($('#f-pr').value);if(l>0||r>0)$('#f-pml').value=(l>0?l:0)+(r>0?r:0);});});
+}
+// Picking a recent food fills its last amount and unit, unless an amount is already typed.
+function foodFill(name){
+  const k=name.trim().toLowerCase(),o=live().find(x=>x.type==='solids'&&(x.data.food||'').trim().toLowerCase()===k);
+  if(!o||$('#f-amt').value.trim())return;const x=o.data;
+  if(x.amount!=null)$('#f-amt').value=fmtNum(x.amount);
+  if(x.unit){$('#f-unit').value=x.unit;document.querySelectorAll('[data-group="f-unit"]').forEach(b=>b.classList.toggle('on',b.dataset.val===x.unit));}
 }
 function medFill(name){
   const o=lastMed(name),dl=$('#f-daily');if(dl)dl.checked=isDailyName(name);
@@ -1461,7 +1497,7 @@ const RPX=3;
 function ruler(id,ts,max){
   const n=Date.now(),mb=Math.max(0,Math.min(max,Math.round((n-ts)/6e4))),off=new Date(n).getMinutes()%5;let ticks='';
   for(let m=off;m<=max;m+=5){const t=n-m*6e4,d=new Date(t),major=d.getMinutes()%15===0;
-    ticks+=`<i class="tk${major?' mj':''}" style="right:${m*RPX}px">${major?`<span>${hm(t)}</span>`:''}</i>`;}
+    ticks+=`<i class="tk${major?' mj':''}" style="right:${m*RPX}px">${major&&m>=10?`<span>${hm(t)}</span>`:''}</i>`;}
   return `<div class="ruler" data-for="${id}" data-max="${max}" data-m="${mb}" tabindex="0" role="slider" aria-label="When" aria-valuemin="0" aria-valuemax="${max}" aria-valuenow="${mb}">
     <div class="ruler-read"><button type="button" class="rn" data-act="rnudge" data-d="1" aria-label="1 minute earlier">‹</button><span class="rv"><b></b><span></span></span><button type="button" class="rn" data-act="rnudge" data-d="-1" aria-label="1 minute later">›</button></div>
     <div class="ruler-win"><div class="ruler-track" style="width:${max*RPX+40}px"><i class="tk now" style="right:0"><span>now</span></i>${ticks}</div><i class="ruler-mark"></i></div></div>
@@ -1540,20 +1576,24 @@ function openSettings(welcome){
   const st=S.settings,n=S.events.filter(e=>!e.deleted).length;
   let kb=0;try{kb=Math.round(JSON.stringify(S).length/1024);}catch(e){}
   let f=`<h2>${welcome?'Welcome to Yupu baby':'Settings'}</h2>`;
+  // Settings (3.5): a row of jumps to each section, and every change saves as you go.
+  const J=[['baby','Baby'],['look','Look'],['track','What you track'],['night','Night light'],['sync','Sync'],['data','Backup and data']];
+  if(!welcome)f+=`<nav class="set-jump" aria-label="Sections">${J.map(([k,l])=>`<button type="button" data-act="set-jump" data-to="sx-${k}">${l}</button>`).join('')}</nav><p class="set-saved">Changes save as you go.</p>`;
   if(welcome) f+=`<p class="muted" style="margin-bottom:14px">Everything you log stays on this phone. You can change these details later.</p>`;
-  f+=`<div class="set-sec">Baby</div>${fld('Name',`<input id="s-name" value="${esc(st.name)}" autocomplete="off">`)}${fld('Date of birth',`<input id="s-dob" type="date" value="${esc(st.dob)}">`)}${fldD('Sex, for the WHO growth curves',seg('s-sex',[['f','Girl'],['m','Boy']],st.sex))}`;
+  f+=`<div class="set-sec" id="sx-baby">Baby</div>${fld('Name',`<input id="s-name" value="${esc(st.name)}" autocomplete="off">`)}${fld('Date of birth',`<input id="s-dob" type="date" value="${esc(st.dob)}">`)}${fldD('Sex, for the WHO growth curves',seg('s-sex',[['f','Girl'],['m','Boy']],st.sex))}`;
   if(welcome) f+=`<div class="two">${fld('Birth weight (kg)',txt('s-bkg','','decimal','optional'))}${fld('Birth length (cm)',txt('s-bcm','','decimal','optional'))}</div>${fld('Birth head circumference (cm)',txt('s-bhead','','decimal','optional'))}`;
   f+=`<div class="set-sec">This phone</div>${fld('Your name on this phone',`<input id="s-dev" value="${esc(st.device)}" placeholder="e.g. Dad" autocomplete="off">`)}<p class="muted" style="margin:-6px 2px 12px">Shown on entries after you merge with your partner's phone.</p>${fldD('Language',seg('s-lang',[['en','English'],['de','Deutsch']],st.lang||'en'))}${fldD('Text size',seg('s-text',[['m','Standard'],['l','Large'],['xl','Larger']],st.textSize||'m'))}`;
   if(!welcome){
-    f+=`<div class="set-sec">Look</div>${fldD('Light or dark',seg('s-theme',[['auto','Auto'],['light','Light'],['dark','Dark']],st.theme||'auto'))}${fldD('Theme',palPicker())}<p class="muted" id="oled-note" style="margin:-4px 2px 12px"${st.palette==='oled'?'':' hidden'}>OLED black is always dark.</p>`;
-    f+=`<div class="set-sec">What you track</div><p class="muted" style="margin:-2px 2px 10px">Only for this phone. Switching something off hides it; nothing is deleted.</p>${featList(false)}`;
+    f+=`<div class="set-sec" id="sx-look">Look</div>${fldD('Light or dark',seg('s-theme',[['auto','Auto'],['light','Light'],['dark','Dark']],st.theme||'auto'))}${fldD('Theme',palPicker())}<p class="muted" id="oled-note" style="margin:-4px 2px 12px"${st.palette==='oled'?'':' hidden'}>OLED black is always dark.</p>`;
+    f+=`<div class="set-sec" id="sx-track">What you track</div><p class="muted" style="margin:-2px 2px 10px">Only for this phone. Switching something off hides it; nothing is deleted.</p>${featList(false)}`;
     f+=`<div class="set-sub">Order of quick buttons</div><div class="ord" id="ord">${ordRows()}</div>`;
   }
-  f+=`${fldD('Night light (red, bigger buttons)',seg('s-nauto',[['off','Moon button only'],['on','On a schedule']],st.nightAuto?'on':'off'))}<div class="two">${fld('From',`<input id="s-nfrom" type="time" value="${esc(st.nightFrom||'21:00')}">`)}${fld('Until',`<input id="s-nto" type="time" value="${esc(st.nightTo||'07:00')}">`)}</div>`;
-  f+=`<button class="btn primary" style="width:100%" data-act="set-save">${welcome?'Start':'Save'}</button>`;
+  if(!welcome)f+=`<div class="set-sec" id="sx-night">Night light</div>`;
+  f+=`${fldD(welcome?'Night light (red, bigger buttons)':'Red screen with bigger buttons',seg('s-nauto',[['off','Moon button only'],['on','On a schedule']],st.nightAuto?'on':'off'))}<div class="two">${fld('From',`<input id="s-nfrom" type="time" value="${esc(st.nightFrom||'21:00')}">`)}${fld('Until',`<input id="s-nto" type="time" value="${esc(st.nightTo||'07:00')}">`)}</div>`;
+  if(welcome)f+=`<button class="btn primary" style="width:100%" data-act="set-save">Start</button>`;
   if(!welcome){
     const sy=S.sync;
-    f+=`<div class="set-sec">Automatic sync</div>`;
+    f+=`<div class="set-sec" id="sx-sync">Automatic sync</div>`;
     if(sy.on){
       f+=`<div class="syncbox ${sy.err?'err':''}"><span id="syncStatus">${esc(syncStatus())}</span><button class="btn small" data-act="sync-auto">Sync now</button></div>
         <p class="muted" style="margin-bottom:10px">Repository ${esc(sy.repo)}, token ending …${esc(sy.token.slice(-4))}. Syncs when the app opens, after each entry and every 30 seconds while open. Running sleep and feed timers show on both phones, and either phone can stop them.</p>
@@ -1569,7 +1609,7 @@ function openSettings(welcome){
       f+=`<div class="set-sec">Reminders</div>${fldD('Vitamin D, if not logged by 9pm',seg('s-remind',[['off','Off'],['on','On']],st.remind?'on':'off'))}
         <p class="muted" style="margin:-6px 2px 12px">A notification from this phone only, once a day, cleared automatically once it's logged.</p>`;
     }
-    f+=`<div class="set-sec">Data</div><div class="stack"><button class="btn small" data-act="health">Check data</button><button class="btn small" data-act="deleted">Recently deleted</button></div>`;
+    f+=`<div class="set-sec" id="sx-data">Data</div><div class="stack"><button class="btn small" data-act="health">Check data</button><button class="btn small" data-act="deleted">Recently deleted</button></div>`;
     f+=`<div class="set-sec">Backup files</div>
       <p class="muted" style="margin-bottom:10px">${S.lastBackup?`Last backup ${dateStr(S.lastBackup)}.`:'No backup yet.'} Import also reads Nara Baby CSV exports.</p>
       <div class="stack"><button class="btn small" data-act="backup">Back up to Files</button><button class="btn small" data-act="import">Import backup or Nara CSV</button><button class="btn small" data-act="csv">Export as spreadsheet (CSV)</button></div>
@@ -1601,20 +1641,28 @@ function openWelcome(){
       <div class="foot"><button class="btn" data-act="ob-step" data-n="3">Back</button><button class="btn primary" data-act="set-save">Start logging</button></div>
       <button class="link" data-act="ob-sync">Start and set up sync</button></section></div>`);
 }
-function saveSettings(){
+// quiet: Settings saving as you go. The sheet stays open and nothing is announced.
+function saveSettings(quiet){
   const st=S.settings,v=id=>{const el=$('#'+id);return el?el.value.trim():'';};
   const name=v('s-name'),dob=v('s-dob'),sex=v('s-sex');
-  if(dob&&fromInput(dob)>Date.now()) return toast('Date of birth is in the future.');
+  if(dob&&fromInput(dob)>Date.now()){if(quiet){const el=$('#s-dob');if(el)el.value=st.dob;}return toast('Date of birth is in the future.');}
+  const lang0=st.lang;
   if(name!==st.name||dob!==st.dob||sex!==st.sex){st.name=name;st.dob=dob;st.sex=sex;st.updatedAt=Date.now();markDirty('profile');}
   document.querySelectorAll('#sheet [data-feat]').forEach(c=>{st.features[c.dataset.feat]=c.checked;});
   st.device=v('s-dev');st.theme=v('s-theme')||st.theme||'auto';st.textSize=v('s-text')||st.textSize||'m';st.lang=v('s-lang')||st.lang||'en';const sf=$('#s-syncfolder');if(sf)st.syncFolder=sf.value.trim();
   const rm=$('#s-remind');if(rm)st.remind=rm.value==='on';
-  const na=$('#s-nauto');if(na){st.nightAuto=na.value==='on';st.nightFrom=v('s-nfrom')||'21:00';st.nightTo=v('s-nto')||'07:00';st.nightSkipUntil=0;}
+  const na=$('#s-nauto');if(na){const a=na.value==='on',fr=v('s-nfrom')||'21:00',to=v('s-nto')||'07:00';
+    if(a!==!!st.nightAuto||fr!==st.nightFrom||to!==st.nightTo)st.nightSkipUntil=0;st.nightAuto=a;st.nightFrom=fr;st.nightTo=to;}
   if($('#s-bkg')&&dob){const kg=num(v('s-bkg')),cm=num(v('s-bcm')),hd=num(v('s-bhead')),d={};
     if(kg>0.5&&kg<7)d.kg=kg;if(cm>30&&cm<65)d.cm=cm;if(hd>20&&hd<45)d.head=hd;
     if(Object.keys(d).length) upsert({id:uid(),type:'growth',start:fromInput(dob),data:d});}
+  if(quiet){save();applyTheme();render();refreshVitReminder();
+    // A new language redraws the sheet in place, at the same spot.
+    if(st.lang!==lang0){const sh=$('#sheet'),y=sh.scrollTop;openSettings(false);sh.scrollTop=y;}
+    return;}
   save();applyTheme();closeSheet();render();toast('Settings saved');refreshVitReminder();
 }
+const settingsOpen=()=>$('#sheetWrap').classList.contains('open')&&!!$('#sheet #s-name')&&!$('#sheet .ob');
 
 /* ---------- backup ---------- */
 async function shareFile(name,text,mime){
@@ -1723,7 +1771,7 @@ function toCSV(){
 // Each month of entries is one file (yupu/2026-09.json) plus yupu/profile.json.
 // Pull: list the folder, fetch only files whose version changed, merge by id + updatedAt.
 // Push: rewrite only months changed on this phone, with the file's version as a lock; on a clash, re-pull and retry.
-const APP_VERSION='3.4.0',APP_DATE='2026-11-26',SYNC_DIR='yupu';
+const APP_VERSION='3.5.0',APP_DATE='2026-12-04',SYNC_DIR='yupu';
 const monthKey=ts=>{const d=new Date(ts);return d.getFullYear()+'-'+pad(d.getMonth()+1);};
 let syncing=false,syncTimer=null,syncAgain=false;
 function markDirty(...keys){if(!S.sync)return;S.sync.dirty=S.sync.dirty||{};keys.forEach(k=>{if(k)S.sync.dirty[k]=1;});scheduleSync();}
@@ -2087,6 +2135,7 @@ document.addEventListener('click',ev=>{
       if(t.dataset.group==='f-kind'){const p=$('#f-stool');if(p)p.classList.toggle('open',t.dataset.val==='dirty'||t.dataset.val==='both');}
       if(t.dataset.group==='s-theme')lookChange(()=>{S.settings.theme=t.dataset.val;});
       if(t.dataset.group==='s-stool'){S.settings.stool=t.dataset.val;save();}
+      if(['s-sex','s-lang','s-text','s-nauto','s-remind'].includes(t.dataset.group)&&settingsOpen())saveSettings(true);
       if(t.dataset.group==='s-preset'){const P={breast:{nurse:1,bottle:0,pump:0},bottle:{nurse:0,bottle:1,pump:0},mixed:{nurse:1,bottle:1,pump:1}}[t.dataset.val];
         Object.entries(P).forEach(([k,on])=>{const c=$(`#sheet [data-feat="${k}"]`);if(c)c.checked=!!on;});}
       break;}
@@ -2103,9 +2152,12 @@ document.addEventListener('click',ev=>{
     case 'stool-skip': if(ed){ed._nostool=true;saveEditor();}break;
     case 'rnudge':{const r=t.closest('.ruler');if(r)rulerSet(r,Math.round(+r.dataset.m)+(+t.dataset.d),true);break;}
     case 'rexact':{const inp=$('#'+t.dataset.t),r=$(`.ruler[data-for="${t.dataset.t}"]`);if(inp){inp.hidden=false;inp.classList.add('rx-in');inp.focus();}if(r)r.hidden=true;t.hidden=true;break;}
-    case 'tray': tray=tray===t.dataset.type?null:t.dataset.type;haptic('Light');render();break;
+    case 'tray': tray=tray===t.dataset.type?null:t.dataset.type;haptic('Light');render();
+      // The tray opens under the buttons, which can sit right above the tab bar: bring it into view.
+      if(tray)requestAnimationFrame(()=>{const el=$('#main .tray');if(el)el.scrollIntoView({block:'nearest',behavior:reduced()?'auto':'smooth'});});break;
     case 'dq': quickDiaper(t.dataset.kind);break;
     case 'med-name':{const el=$('#f-mname');el.value=t.dataset.v;medFill(t.dataset.v);break;}
+    case 'food-name':{$('#f-food').value=t.dataset.v;haptic('Light');t.parentElement.querySelectorAll('.chip').forEach(b=>b.classList.toggle('on',b===t));foodFill(t.dataset.v);break;}
     case 'step':{const el=$('#'+t.dataset.t);el.value=Math.max(0,(Math.round(num(el.value))||0)+(+t.dataset.d));break;}
     case 'setv': $('#'+t.dataset.t).value=t.dataset.v;break;
     case 'tog': t.classList.toggle('on');break;
@@ -2159,6 +2211,7 @@ document.addEventListener('click',ev=>{
     case 'rp-file': reportFile();break;
     case 'rp-text': reportShareText();break;
     case 'set-save': saveSettings();break;
+    case 'set-jump':{const el=$('#'+t.dataset.to);if(el)el.scrollIntoView({block:'start',behavior:reduced()?'auto':'smooth'});break;}
     case 'sync-now': syncNow();break;
     case 'backup': doBackup();break;
     case 'import': $('#importFile').click();break;
@@ -2170,6 +2223,7 @@ document.addEventListener('click',ev=>{
   }
 });
 document.addEventListener('change',ev=>{
+  if(ev.target&&/^s-(name|dob|dev|nfrom|nto)$/.test(ev.target.id)&&settingsOpen()){saveSettings(true);return;}
   const c=ev.target;if(!c||!c.dataset||!c.dataset.feat)return;c.dataset.touched='1';
   if(c.closest('.ob'))return;
   S.settings.features[c.dataset.feat]=c.checked;save();render();haptic('Light');
